@@ -1,0 +1,4 @@
+openbao_token         = "root"
+pii_key_b64           = "9Z12h22I6K5HxxCoGLFiTkbrAlcmRQqHhDKUM9vx5qA="
+polaris_client_id     = "root"
+polaris_client_secret = "polaris-dev-secret"

@@ -1,0 +1,15 @@
+injector:
+  enabled: false
+
+server:
+  dev:
+    enabled: true
+    devRootToken: "root"
+  dataStorage:
+    enabled: false
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hosts:
+      - host: openbao.localhost
+        paths: []

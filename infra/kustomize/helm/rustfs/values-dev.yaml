@@ -1,0 +1,28 @@
+mode:
+  standalone:
+    enabled: true
+  distributed:
+    enabled: false
+
+storageclass:
+  name: standard
+  dataStorageSize: 2Gi
+  logStorageSize: 256Mi
+
+secret:
+  allowInsecureDefaults: true
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: rustfs.localhost
+      paths:
+        - path: /
+          pathType: Prefix
+          servicePort: console
+    - host: s3.localhost
+      paths:
+        - path: /
+          pathType: Prefix
+          servicePort: endpoint

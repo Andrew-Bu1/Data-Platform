@@ -1,0 +1,36 @@
+features:
+      SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION: true
+
+persistence:
+  type: relational-jdbc
+  relationalJdbc:
+    additionalProperties:
+      currentSchema: polaris_schema
+    secret:
+      name: pg-cluster-app
+      username: username
+      password: password
+      jdbcUrl: jdbc-uri
+
+storage:
+  secret:
+    name: rustfs-secret
+    awsAccessKeyId: RUSTFS_ACCESS_KEY
+    awsSecretAccessKey: RUSTFS_SECRET_KEY
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: polaris.localhost
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    memory: 1Gi

@@ -1,0 +1,9 @@
+cluster:
+  instances: 1
+
+  storage:
+    size: 1Gi
+
+  initdb:
+    database: polaris
+    owner: polaris
