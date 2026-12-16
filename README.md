@@ -24,7 +24,7 @@ Unified, declarative, SQL-first, cloud-agnostic **Lakehouse & Data/AI Platform**
 │   ├── engine/              # Python batch engine & contract validator CLI (M1–M3)
 │   └── web/                 # Control Plane & Visual Studio UI (M9)
 ├── docs/
-│   ├── architecture/        # ADRs & M1–M11 implementation roadmap
+│   ├── architecture/        # ADRs & M1–M12 implementation roadmap
 │   ├── ai-platform/         # Future AI/ML/LLM/Multimodal ADRs & roadmap
 │   ├── images/              # System context, logical & technology diagrams
 │   └── specs/               # Detailed domain specs (compute, batch, streaming, security, etc.)
@@ -43,7 +43,7 @@ Unified, declarative, SQL-first, cloud-agnostic **Lakehouse & Data/AI Platform**
 | **M1** | Declarative Contracts (`DeclarativePipeline`) & `engine validate` CLI | Done |
 | **M2** | Local K8s Lakehouse Stack (`ingress-nginx`, `Postgres`, `RustFS`, `OpenBao`, `Polaris`) + OpenTofu + Canonical `crypto` | Done |
 | **M3** | Batch Engine MVP (`extract -> load -> stage` on Polars / `PyIceberg`) | In Progress |
-| **M4–M11** | Airflow, Spark, `dbt` + StarRocks, Governance, CDC/Flink, Data API/Feast, Go API/React UI, DR, Hardening | Planned |
+| **M4–M12** | Airflow, Spark, `dbt` + StarRocks, Governance, CDC/Flink, Data API/Feast, Go API/React UI, DR, Multi-Technique Scale-Out, Hardening | Planned |
 
 See [docs/architecture/01-implementation-roadmap.md](docs/architecture/01-implementation-roadmap.md) for the full breakdown.
 
@@ -58,7 +58,7 @@ See [docs/architecture/01-implementation-roadmap.md](docs/architecture/01-implem
 
 ## Documentation Map
 
-- **Core ADRs & Roadmap:** [Overview & ADRs](docs/architecture/00-overview-and-adrs.md) · [Roadmap (M1–M11)](docs/architecture/01-implementation-roadmap.md)
+- **Core ADRs & Roadmap:** [Overview & ADRs](docs/architecture/00-overview-and-adrs.md) · [Roadmap (M1–M12)](docs/architecture/01-implementation-roadmap.md)
 - **Integration:** [Batch Overview](docs/specs/integration/batch/00-overview.md) · [RDBMS Extraction](docs/specs/integration/batch/01-rdbms-extraction.md) · [API & SFTP](docs/specs/integration/batch/02-api-and-sftp-ingestion.md) · [Landing to Raw](docs/specs/integration/batch/03-landing-to-raw.md) · [CDC & Streaming](docs/specs/integration/real-time/00-cdc-and-streaming.md)
 - **Repositories & Compute:** [Zones & Lakehouse](docs/specs/repositories/00-zones-and-lakehouse-warehouse.md) · [Staging Patterns](docs/specs/repositories/01-staging-patterns.md) · [Engines & Routing](docs/specs/compute/00-engines-and-workload-routing.md)
 - **Products, Delivery & Ops:** [dbt, Semantic & Feast](docs/specs/products/00-dbt-semantic-and-feast.md) · [Data API & Exchange](docs/specs/delivery/00-channels-api-and-exchange.md) · [Control Plane & GitOps](docs/specs/development/00-control-plane-and-gitops.md) · [Orchestration](docs/specs/operations/00-orchestration-and-lifecycle.md) · [Observability & FinOps](docs/specs/operations/01-observability-and-finops.md)

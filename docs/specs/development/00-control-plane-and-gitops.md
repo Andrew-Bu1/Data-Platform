@@ -28,8 +28,10 @@ flowchart LR
 
 | Mode | Kind | When to Use | Artifact in Git |
 |---|---|---|---|
-| **Mode A (Declarative)** *(~80%)* | `DeclarativePipeline` | Standard RDBMS/API/SFTP ingestion, `SCD2`/`SCD4`/`APPEND`/`UPSERT`, PII encryption, dbt, StarRocks sync | Pipeline YAML + SQL/dbt |
-| **Mode B (Escape Hatch)** *(~20%)* | `CustomPythonPipeline` | Bespoke parsing (e.g., T24 `FM/VM/SM`), complex multi-step APIs, custom ML/Flink jobs | Python DAG + mandatory `pipeline.meta.yaml` |
+| **Mode A (Declarative Batch)** *(~80%)* | `DeclarativePipeline` | Standard RDBMS/API/SFTP ingestion, `SCD2`/`SCD4`/`APPEND`/`UPSERT`, PII encryption, dbt, StarRocks sync | Pipeline YAML + SQL/dbt |
+| **Mode A (Declarative Stream)** *(~80%)* | `StreamingPipeline` | Standard CDC dedup, stream-stream joins, temporal JDBC lookups, SQL rules → Iceberg / StarRocks / Kafka | Streaming YAML + Flink SQL |
+| **Mode B (Python Escape Hatch)** *(~20%)* | `CustomPythonPipeline` | Bespoke batch parsing, complex multi-step APIs, custom Python/Spark ML jobs | Python DAG + mandatory `pipeline.meta.yaml` |
+| **Mode B (Java Flink Escape Hatch)** *(~20%)* | `CustomFlinkJob` | Ad-hoc Java `DataStream`/`KeyedProcessFunction`, side-output splits, custom RocksDB state/timers, CEP | Java Flink JAR + mandatory `pipeline.meta.yaml` |
 | **Platform Lifecycle** | `MaintenancePolicy` | Scheduled Iceberg compaction, snapshot/tag expiration, orphan vacuum, partition retention | Namespace/Zone Policy YAML |
 
 ---
@@ -190,6 +192,97 @@ governance:
 
 lifecycle:
   inherit_zone_default: true
+```
+
+### Mode A (Streaming): `StreamingPipeline` (Flink SQL YAML)
+
+```yaml
+apiVersion: platform.data/v1
+kind: StreamingPipeline
+metadata:
+  id: retail_txn_enrichment_stream
+  domain: retail_banking
+  owner: team-realtime-data
+  env: prod
+  cost_center: CC-1042
+
+runtime:
+  engine: flink
+  state_backend: rocksdb
+  state_ttl: 86400s
+  checkpoint_interval_ms: 60000
+  parallelism: 4
+
+sources:
+  - name: txn_events
+    type: kafka
+    topic: prod.cdc.core.stmt_entry
+    format: avro-confluent
+    primary_key: [rec_id]
+    dedup_order_by: op_ts
+    watermark_column: event_time
+    watermark_delay: 5s
+  - name: virtual_account_dim
+    type: jdbc                       # Temporal lookup table (FOR SYSTEM_TIME AS OF)
+    connection_ref: openbao://secret/data/prod/connections/core_oracle_ro
+    table: PARM_VIRTUAL_ACCOUNT
+    lookup_cache_ttl: 300s
+
+security:
+  pii_columns:
+    - name: national_id
+      mode: encrypt_and_mask
+      key_ref: openbao://secret/data/prod/keys/pii-retail_banking
+
+sql: |
+  SELECT
+    t.rec_id,
+    t.account_number,
+    v.virtual_acct_name,
+    pii_encrypt(t.national_id) AS national_id,
+    pii_mask(t.national_id)    AS national_id_masked,
+    t.amount,
+    t.op_ts
+  FROM txn_events t
+  LEFT JOIN virtual_account_dim FOR SYSTEM_TIME AS OF t.proc_time AS v
+    ON t.account_number = v.account_number
+
+sink:
+  type: starrocks                    # starrocks | polaris_iceberg | upsert_kafka | kafka
+  database: prod.ods_retail
+  table: txn_enriched
+  dlq_topic: prod.cdc.core.stmt_entry.dlq
+```
+
+### Mode B (Streaming Escape Hatch): `CustomFlinkJob` (`pipeline.meta.yaml`)
+
+```yaml
+apiVersion: platform.data/v1
+kind: CustomFlinkJob
+metadata:
+  id: nested_payload_lifecycle_splitter
+  domain: retail_banking
+  owner: team-realtime-data
+  env: prod
+  cost_center: CC-1042
+
+entrypoint:
+  jar_uri: s3://lakehouse-artifacts/flink/nested-splitter-1.2.0.jar
+  main_class: com.platform.flink.NestedLifecycleJob
+  flink_version: "1.19"
+  savepoint_dir: s3://lakehouse-artifacts/flink/savepoints/nested_payload_lifecycle_splitter
+  state_ttl: 259200s
+
+governance:
+  secrets:
+    - openbao://secret/data/prod/keys/pii-retail_banking
+  opa_policy: data.platform.retail_banking
+  inputs:
+    - kafka://prod.cdc.core.complex_payload
+  outputs:
+    - kafka://prod.curated.complex_header
+    - kafka://prod.curated.complex_detail
+    - kafka://prod.cdc.core.complex_payload.dlq
 ```
 
 ### `MaintenancePolicy`

@@ -1,12 +1,13 @@
-# Implementation Roadmap (M1–M11)
+# Implementation Roadmap (M1–M12)
 
 This roadmap defines the build plan for **Data-Platform** with an **80/20 feature-first sequence**:
 
-1. **Core Batch First (M1–M5)**: Build `extract -> load -> stage` on **Polars (`ConnectorX` / `ADBC`) + `PyIceberg`** first (no custom Rust ODBC binary—use Polars or Spark JDBC directly per ADR-003), then add Airflow, Spark + Java Crypto UDF, `dbt` (`dbt-duckdb`/`dbt-spark`/`dbt-starrocks`), and StarRocks.
+1. **Core Batch First (M1–M5)**: Build `extract -> load -> stage` on **Polars (`ConnectorX` / `ADBC`) + `PyIceberg`** first (use Polars or Spark JDBC directly per ADR-003), then add Airflow, Spark + Java Crypto UDF, `dbt` (`dbt-duckdb`/`dbt-spark`/`dbt-starrocks`), and StarRocks.
 2. **Governance Early (M6)**: Wire Keycloak, OPA, OpenLineage, and Prometheus/OpenCost *before* opening up real-time streams, external Data APIs, and the Control Plane UI.
 3. **Real-Time, T24, Delivery & Portal (M7–M10)**: Cover CDC/Flink + T24 parsing, Data API/Outflow/Kafka app events/Feast, Go Control Plane + React UI, and Archive/DR.
-4. **Edge-Case Hardening Last (M11)**: Keep M2–M10 focused on getting every main feature working end-to-end; defer advanced edge-case guards (circuit breakers, row-level quarantine, backdate cascade, statistical drift, compliance erasure, etc.) to M11.
-5. **Just-in-Time Contracts**: Keep **M1** contracts minimal right now and extend `apps/engine` schemas only in the milestone that implements each feature.
+4. **Selectable Techniques per Step (M11)**: Avoid locking any stage to one fixed approach. Design clean strategy interfaces early (M3–M10) with 1–2 MVP options, then dedicate **M11** to expanding each step's technique menu across **GB → TB → PB** (100M+ users) workloads.
+5. **Edge-Case Hardening Last (M12)**: Keep M2–M11 focused on getting core features and multi-technique paths working end-to-end; defer advanced edge-case guards (circuit breakers, row-level quarantine, compliance erasure, etc.) to M12.
+6. **Just-in-Time Contracts**: Keep **M1** contracts minimal right now and extend `apps/engine` schemas only in the milestone that implements each feature.
 
 ---
 
@@ -16,7 +17,7 @@ This roadmap defines the build plan for **Data-Platform** with an **80/20 featur
 | :--- | :--- | :--- |
 | **M1** | Minimal Declarative Contracts & Validator CLI | **Done** |
 | **M2** | Kubernetes Lakehouse Stack (`OpenBao`, `RustFS`, `Polaris`) & Canonical `crypto` | **Done** |
-| **M3** | Batch Engine MVP (`extract -> load -> stage` on Polars / PyIceberg) | Planned |
+| **M3** | Batch Engine MVP (`extract -> load -> stage` on Polars / PyIceberg) | **In Progress** |
 | **M4** | Airflow Factory, Working-Day Calendar & Spark Cluster Scale-Out (`libs/crypto-java`) | Planned |
 | **M5** | Curated Layer (`dbt`), Multi-Horizon Rollups (`1d -> 6m`), StarRocks & BI | Planned |
 | **M6** | Governance Core (`Keycloak`, `OPA`, `OpenLineage`, `Prometheus`, `OpenCost`) | Planned |
@@ -24,7 +25,8 @@ This roadmap defines the build plan for **Data-Platform** with an **80/20 featur
 | **M8** | Data Delivery, Kafka App Notifications, Outflow & ML Serving (`Data API` + `Feast`) | Planned |
 | **M9** | Control Plane & Visual Studio (`apps/api` Go + Validator Sidecar + `apps/web` React) | Planned |
 | **M10** | Archive Flow (WORM/DLQ), Backup & Disaster Recovery (DR) | Planned |
-| **M11** | Production Hardening & Enterprise Edge Cases *(after all core features work)* | Planned |
+| **M11** | Multi-Technique Expansion per Stage (GB → TB → PB Scale & Escape Hatches) | Planned |
+| **M12** | Production Hardening & Enterprise Edge Cases *(after all core features work)* | Planned |
 
 ---
 
@@ -61,7 +63,7 @@ This roadmap defines the build plan for **Data-Platform** with an **80/20 featur
     - `load`: Landing Parquet -> Polars column sanitize, strict `DECIMAL(p,s)` & type cast, UTC timestamps, PK dedup -> **Raw Iceberg** via Polaris (`PyIceberg` `append`, `overwrite_partition`, `merge`) + `ingestion_file_log`
     - `stage`: Raw -> **Staging Iceberg** via Polars joins (`anti`/`inner`) + `PyIceberg` (`append`/`__fa`, `upsert`/`__fu`, `scd2`/`__s2`, `single_snapshot`/`__snp`, `multi_snapshot`/`__mnp`, `scd4`/`__s4m`+`__s4h`, `diff_hash`, `tf_*` audit cols, `delete_policy`, `wap_enabled`)
   - CLI subcommands in `apps/engine/src/engine/cli.py`: `engine extract`, `engine load`, `engine stage`
-- **Design Standard**: Column-level in-flight encryption avoids whole-file `.parquet.encrypted` wrappers, enforces strict TLS verification, and uses atomic Iceberg `INSERT OVERWRITE` for `__snp` tables.
+- **Design Standard**: Structure `extract`, `load`, and `stage` around pluggable strategy registries (`SlicingStrategy`, `WriteMode`, `StagingPattern`, `PartitionSpec` with configurable `bucket_count`) rather than hardcoded single-technique paths; column-level in-flight encryption avoids whole-file `.parquet.encrypted` wrappers, enforces strict TLS verification, and uses atomic Iceberg `INSERT OVERWRITE` for `__snp` tables.
 - **Exit Criteria**: Local integration test runs `extract -> load -> stage` on sample DB/API/SFTP sources into local RustFS + Polaris Iceberg tables.
 
 ---
@@ -71,7 +73,7 @@ This roadmap defines the build plan for **Data-Platform** with an **80/20 featur
 - **Deliverables**:
   - `airflow/dags/declarative_factory.py` (reads `airflow/configs/declarative/**/*.yaml` from `git-sync`, builds `[checksource] -> extract -> load -> [stage] -> Asset`, zero DB queries in `DagBag`)
   - `airflow/dags/custom/` + `pipeline.meta.yaml` (Mode B `CustomPythonPipeline` per ADR-005)
-  - CheckSource sensors (`table_log` with `<900` `IN` batching, `api`, `flag_file`, `Dataset`) + **Working-Day Calendar Service** (`t24_holiday__snp` for `EOM` payroll, `last_working_day`, and SBV/T24 holidays)
+  - CheckSource sensors (`table_log` with `<900` `IN` batching, `api`, `flag_file`, `Dataset`/`Asset`) + **Working-Day Calendar Service & `WorkingDayTimetable`** (central Postgres `working_day_calendar` synced from `t24_holiday__snp` / `way4_date__mnp` for `EOM` payroll, `last_working_day`, and SBV/T24/WAY4 holidays)
   - `libs/crypto-java/` (shared Java AES-256-GCM + masking verified against `apps/engine/tests/resources/crypto/crypto-vectors.json`, packaged as a **Spark Java UDF** for distributed encryption without Python row UDF overhead)
   - Spark cluster-mode runner (`EXACT_BOUNDARY`, `HASH_MODULO` Oracle `ORA_HASH`, heavy Spark `scd2`/`scd4`) + `MaintenancePolicy` jobs (`rewrite_data_files`, `expire_snapshots`, `remove_orphan_files`)
   - *(Phase 2 only if needed per ADR-007)*: `extraction_chunks` checkpoint table for `500M+` non-date-partitioned tables
@@ -106,7 +108,7 @@ This roadmap defines the build plan for **Data-Platform** with an **80/20 featur
 - **Deliverables**:
   - **CDC Path A/C (`streaming/kafka-connect/`)**: Strimzi CRDs + Schema Registry (`BACKWARD`) + OpenBao secrets + `EncryptionTransform` (OpenBao + tombstone guard) and `TombstoneToDelete` SMTs → StarRocks `ods` & `landing/kafka/`
   - **T24 Batch & Hourly Cutoff (Mode B)**: `merge_raw_full` & T24 parser (Latin-1 BLOB, `þ`/`ý`/`ü` & `EF A3 BE/BD/BC` delimiters, Master `S`/Detail `M`, hourly `[last_cutoff, current_cutoff]`) + GitOps VOC config
-  - **Apache Flink (`streaming/flink/`)**: `StreamingPipeline` contract, real-time T24 parser (`_MST`/`_DTL`), `join-stream` stateful joins (RocksDB + TTL), VOC listener/autoscaler (`parser-manager`), real-time domain rules (e.g. instant salary-credit event), direct `Flink -> Polaris Iceberg` sink + `*.dlq`, and OpenLineage Flink integration
+  - **Apache Flink (`streaming/flink/`)**: Mode A declarative `StreamingPipeline` YAML (Flink SQL `ROW_NUMBER` dedup, temporal JDBC lookup, RocksDB TTL, `upsert-kafka`/Iceberg/StarRocks sinks) + Mode B `CustomFlinkJob` Java JAR escape hatch (`pipeline.meta.yaml` sidecar for byte-level T24 `_MST`/`_DTL` parser, RocksDB `ListState` tombstone reconciliation, custom CEP), `join-stream` stateful joins, VOC listener/autoscaler (`parser-manager`), real-time domain rules (e.g. instant salary-credit event), direct `Flink -> Polaris Iceberg` sink + `*.dlq`, and OpenLineage Flink integration
 - **Exit Criteria**: CDC changes land sub-minute in StarRocks `ods` and `staging` via `landing/`; T24 batch/cutoff and Flink T24 parser/join jobs recover cleanly from checkpoints.
 
 ---
@@ -146,10 +148,23 @@ This roadmap defines the build plan for **Data-Platform** with an **80/20 featur
 
 ---
 
-## M11 — Production Hardening & Enterprise Edge Cases *(After All Core Features Work)*
-- **Scope**: Advanced resilience, data-correctness edge cases, and regulatory/self-service refinements once M1–M10 are operational.
+## M11 — Multi-Technique Expansion per Stage (GB → TB → PB Scale & Escape Hatches)
+- **Scope**: Expand each pipeline step from its single MVP path into a selectable multi-technique toolkit (2–4 proven options per stage + governed Mode B escape hatches) so the platform adapts smoothly from **GB** tables to **TB/PB** ecosystems (`90M+` users).
 - **Deliverables**:
-  - **Batch & Staging Resilience**: `max_delete_ratio` mass-delete circuit breaker on `FULL` `__s2`/`__s4` dumps, `tf_sourcing_at` merge monotonicity guard, Oracle `""` vs `NULL` & length-prefixed `logical_id`/`diff_hash` canonicalization, row-level `_quarantine/` splitting, and runtime `compute.engine: auto` volume routing
-  - **Operational & Streaming Edge Cases**: Automated Backdate Cascade, Iceberg schema-evolution tag re-tagging, Iceberg ↔ StarRocks DDL drift sync, and fixed `xxh3_64` Flink savepoint bootstrapper
+  - **Extract Options**: Oracle `ALL_TAB_PARTITIONS` native-partition slicing (`NATIVE_PARTITION`), optional `rust_odbc` (ODPI-C / ODBC) extractor fallback for legacy on-prem drivers unsupported by ConnectorX/JDBC, async/bulk API paginators & `.enc`/`.parquet.bin` file handlers, and runtime `compute.engine: auto` volume/byte-size routing (`Polars` ↔ `Spark` ↔ `CDC`).
+  - **Load & Stage Layout Options**: Configurable Iceberg `bucket(N, logical_id)` scaling (`16` for GB → `64/128/256` for 90M-user `MERGE INTO` / `__s4m`), Iceberg `sort_order` compaction (`rewrite_data_files(strategy => 'sort')`) + Bloom filters, cross-table `reference`/`xref` filtering, `TAG` backdate rollback (`set_current_snapshot`) before ordered replay, and optional `direct_raw_bypass` policy for extreme edge cases.
+  - **Transform, Quality & Maintenance Options**: `dbt-duckdb` ↔ `dbt-spark` ↔ `dbt-starrocks` tiering, spill-safe `MEMORY_AND_DISK` `.subtract()` key reconciliation, `.files` small-file telemetry auditing, and `30d` rolling frequency anomaly checks.
+  - **Streaming Options**: Full Mode A declarative `StreamingPipeline` (Kafka Connect SMT library + Flink SQL joins/lookups) paired with Mode B Java Flink `DataStream`/`KeyedProcessFunction` templates + offline `xxh3_64` savepoint bootstrapper.
+  - **Serve & Outflow Options**: Hot/Cold StarRocks + Polaris Iceberg tiered query router (`INSERT INTO FILES` paged Parquet exports for deep multi-year queries), StarRocks multi-warehouse CN auto-scaling + Resource Group isolation (`rg_etl` vs `rg_api_viewer`), and multi-threaded on-prem outflow (`oracledb` thick-mode / `rewriteBatchedStatements` batching).
+  - **Orchestration Options**: Cross-calendar dependency dilation (`T24Point` / `Way4Point` / `DynamicRange`) over `working_day_calendar` + deterministic K8s Spark job deduplication (`on_kill` cleanup & `WAIT` re-attach).
+- **Exit Criteria**: Benchmark suite validates automatic/declarative technique selection across GB (`Polars`/`DuckDB`), TB (`Spark`), and 90M-user PB (`__s4m`/`__s4h` + Hot/Cold StarRocks/Iceberg + Flink) workloads.
+
+---
+
+## M12 — Production Hardening & Enterprise Edge Cases *(After All Core Features Work)*
+- **Scope**: Advanced resilience, data-correctness edge cases, and regulatory/self-service refinements once M1–M11 are operational.
+- **Deliverables**:
+  - **Batch & Staging Resilience**: `max_delete_ratio` mass-delete circuit breaker on `FULL` `__s2`/`__s4` dumps, `tf_sourcing_at` merge monotonicity guard, Oracle `""` vs `NULL` & length-prefixed `logical_id`/`diff_hash` canonicalization, and row-level `_quarantine/` splitting
+  - **Operational & Streaming Edge Cases**: Automated cross-DAG Backdate Cascade, Iceberg schema-evolution tag re-tagging, Iceberg ↔ StarRocks DDL drift sync, and Flink HA Zookeeper/checkpoint recovery drills
   - **Financial, Notification & Governance Hardening**: cross-layer `COUNT`/`SUM(DECIMAL)` control-total recon gates + OPA/maker-checker approval, outbound Kafka outbox deduplication + `silent_backfill` + quiet-hours metadata, atomic `sftp_out` `*.tmp` → `rename`, statistical drift profiling alerts, zero-copy Polaris Iceberg dev branching, and OPA-governed compliance erasure / crypto-shredding
 - **Exit Criteria**: Chaos/edge-case test suite verifies truncated-extract circuit breaking, out-of-order replay safety, silent backfill suppression, backdate cascade, and governed erasure.
